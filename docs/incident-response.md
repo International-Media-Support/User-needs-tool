@@ -86,7 +86,7 @@ Silent failure, so it needs an explicit check rather than an alert.
    sessions accumulate.
 2. Check: `select jobname, schedule, active from cron.job;`
 3. If jobs are missing (common after a restore or project move), re-run
-   migrations 0004 and 0005.
+   migrations 0004 to 0007.
 4. If jobs exist but are failing, inspect `cron.job_run_details`.
 
 ### Outage

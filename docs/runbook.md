@@ -40,6 +40,12 @@ Set in Vercel project settings. None are committed.
 
 ## 4a. Scheduled workflows (GitHub Actions)
 
+**GitHub disables scheduled workflows in a public repository after 60 days
+without repository activity.** That stops every scheduled workflow below,
+including the backups and the checks that would report it. Once a month, open
+the Actions tab, confirm Backup has run in the last day, and re-enable anything
+marked disabled.
+
 - `ci.yml`: lint and dependency audit on push and pull request (reporting only).
 - `codeql.yml`: code scanning on push and weekly.
 - `backup.yml`: daily encrypted pg_dump, retained 30 days as a workflow
@@ -113,11 +119,12 @@ dashboard) and spend monitoring.
   hours). A failed run is the alert
   (GitHub emails watchers on failure). Requires a repository **variable**
   `APP_URL` set to the production origin, no trailing slash.
-- `restore-verify.yml`: weekly. Dumps the live database, round-trips it through
-  the real BACKUP_PASSPHRASE, restores into a throwaway PostgreSQL container and
-  asserts the expected tables and functions came back. Nothing is written to the
-  live database and no artifact is produced. A failure means the backups would
-  not actually restore.
+- `restore-verify.yml`: weekly. Takes the newest artifact stored by `backup.yml`,
+  decrypts it with BACKUP_PASSPHRASE, restores it into a throwaway PostgreSQL
+  container and asserts the expected tables and functions came back. It never
+  contacts the live database. A failure means backups have stopped, the
+  passphrase no longer opens them, or they would not restore. After applying a
+  migration, run Backup before running this.
 - `cron-check.yml`: daily. Verifies the expected pg_cron jobs exist and are
   active, turning an otherwise silent retention failure into an email. If it
   fails, re-apply migrations 0004, 0005, 0006 and 0007.
@@ -220,7 +227,9 @@ feature analysis. Nothing is collected beyond what those two purposes need.
 
 ## 9a. Applying the database schema
 
-To stand up a database from scratch (new project, restore, or scratch copy):
+To stand up an empty database (new project or scratch copy). **To restore a
+backup, follow docs/disaster-recovery.md section 4 instead**: running these
+steps first makes the restore lose `usage_daily`.
 
 1. Enable the `pg_cron` extension (Database > Extensions).
 2. In the SQL Editor run `supabase/schema.sql`.
@@ -234,6 +243,8 @@ To stand up a database from scratch (new project, restore, or scratch copy):
    Expect seven: purge-lti-sessions, purge-lti-launch-state, purge-lti-handoff,
    purge-rate-limit, rollup-usage, purge-security-events, purge-usage-daily.
    Scheduled jobs are not restored by a database dump. See the DR plan.
+5. Run the three `grant` statements from docs/disaster-recovery.md section 4,
+   step 5. New Supabase projects no longer grant the app access automatically.
 
 ## 9b. Security logging
 
@@ -278,7 +289,7 @@ a real log sink. To review:
 The stack is portable: Next.js on any Node host, standard PostgreSQL, code in
 GitHub. To exit a provider: export the database with pg_dump, redeploy the app
 to the alternative host, restore the dump, and re-point environment variables.
-Re-apply migrations 0004 and 0005 afterwards, since scheduled jobs do not travel
+Re-apply migrations 0004 to 0007 afterwards, since scheduled jobs do not travel
 with a dump (section 9a). The only dependency that is not plain PostgreSQL is
 pg_cron; on a host without it, run the purge and rollup SQL from an external
 scheduler instead.
