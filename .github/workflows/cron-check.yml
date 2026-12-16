@@ -6,7 +6,7 @@ name: Scheduled jobs check
 #
 # They disappear more easily than expected. pg_cron jobs live in the `cron`
 # schema, which is not captured by a database dump, so any restore or project
-# move loses them unless migrations 0004 and 0005 are re-applied.
+# move loses them unless migrations 0004 to 0007 are re-applied.
 #
 # This turns that silent failure into an email: a failed run notifies
 # repository watchers.
@@ -69,7 +69,7 @@ jobs:
 
           if [ "$missing" != "0" ]; then
             echo
-            echo "Retention is not fully running. Re-apply migrations 0004 and 0005"
+            echo "Retention is not fully running. Re-apply migrations 0004 to 0007"
             echo "in the Supabase SQL Editor, then re-run this workflow."
             exit 1
           fi

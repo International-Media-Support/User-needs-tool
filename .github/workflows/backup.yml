@@ -24,11 +24,9 @@ name: Backup
 #   BACKUP_PASSPHRASE - a long random passphrase, stored somewhere durable.
 #                       Lose this and the backups are unrecoverable.
 #
-# To restore:
-#   gpg --batch --decrypt --passphrase "<BACKUP_PASSPHRASE>" \
-#       -o backup.sql backup-YYYY-MM-DD.sql.gpg
-#   psql "<TARGET_DB_URL>" -f backup.sql
-# Then re-apply migrations 0004 and 0005: scheduled jobs are not in the dump.
+# To restore: follow docs/disaster-recovery.md section 4. The order matters. The
+# dump goes into an EMPTY project first; running schema.sql or the migrations
+# before it loses usage_daily.
 
 on:
   schedule:
@@ -52,8 +50,14 @@ jobs:
           stamp=$(date -u +%Y-%m-%d)
           # pg_dump runs in a pinned container so the client version cannot
           # drift from the server version on the runner image.
+          #
+          # Only the public schema: that is everything this app owns. The rest
+          # (auth, storage, vault, cron) is set up by Supabase, not by a restore.
+          # Every new database already has an empty public schema, so the grep
+          # drops the one line that would try to create it again.
           docker run --rm -e PGCONN="$SUPABASE_DB_URL" postgres:17 \
-            sh -c 'pg_dump "$PGCONN" --no-owner --no-privileges' > backup.sql
+            sh -c 'pg_dump "$PGCONN" --schema=public --no-owner --no-privileges' \
+            | grep -vx 'CREATE SCHEMA public;' > backup.sql
           test -s backup.sql
           gpg --batch --yes --symmetric --cipher-algo AES256 \
             --passphrase "$BACKUP_PASSPHRASE" \
