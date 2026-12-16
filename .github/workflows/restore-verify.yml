@@ -51,8 +51,11 @@ jobs:
             exit 1
           fi
 
+          # Must stay identical to the dump command in backup.yml, or this stops
+          # testing what is actually backed up.
           docker run --rm -e PGCONN="$SUPABASE_DB_URL" postgres:17 \
-            sh -c 'pg_dump "$PGCONN" --no-owner --no-privileges' > dump.sql
+            sh -c 'pg_dump "$PGCONN" --schema=public --no-owner --no-privileges' \
+            | grep -vx 'CREATE SCHEMA public;' > dump.sql
           test -s dump.sql
           echo "dump bytes: $(wc -c < dump.sql)"
 
@@ -65,15 +68,10 @@ jobs:
             --passphrase "$BACKUP_PASSPHRASE" -o restored.sql dump.sql.gpg
           test -s restored.sql
 
-          # pg_cron is a Supabase-managed extension and is not available in the
-          # stock postgres image, so its CREATE EXTENSION line is stripped. This
-          # mirrors reality: scheduled jobs never travel with a dump and are
-          # re-applied from migrations 0004 and 0005 after a restore.
-          grep -viE 'EXTENSION [^;]*pg_cron' restored.sql > restore.filtered.sql
-
+          # Restored exactly as decrypted, with nothing filtered out.
           docker run --rm -i --network verifynet -e PGPASSWORD=postgres postgres:17 \
             psql -h pgtarget -U postgres -d postgres \
-            -v ON_ERROR_STOP=1 -f - < restore.filtered.sql
+            -v ON_ERROR_STOP=1 -f - < restored.sql
 
       - name: Assert schema restored
         run: |
@@ -100,6 +98,6 @@ jobs:
       - name: Clean up
         if: always()
         run: |
-          rm -f dump.sql dump.sql.gpg restored.sql restore.filtered.sql || true
+          rm -f dump.sql dump.sql.gpg restored.sql || true
           docker rm -f pgtarget >/dev/null 2>&1 || true
           docker network rm verifynet >/dev/null 2>&1 || true
